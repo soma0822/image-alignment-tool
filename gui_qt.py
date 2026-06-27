@@ -57,7 +57,9 @@ from src.report_generator import (
 from src.utils import ALIGN_METHODS, AlignResult, DEFAULT_DIFF_THRESHOLD, judge
 
 THUMB = 300  # サムネイル1枚の最大表示サイズ(px)
-NUDGE_SCALE_STEP = 0.02
+# 拡大縮小の刻み候補（表示ラベル, 倍率）。細かい調整ができるよう小さい刻みも用意。
+ZOOM_STEPS = [("0.1%", 0.001), ("0.5%", 0.005), ("1%", 0.01), ("2%", 0.02), ("5%", 0.05)]
+ZOOM_DEFAULT_INDEX = 2  # 既定 1%
 
 
 def to_pixmap(image: np.ndarray, max_size: int = THUMB) -> QPixmap:
@@ -236,6 +238,13 @@ class MainWindow(QMainWindow):
         self.method = QComboBox()
         self.method.addItems(ALIGN_METHODS)
         col.addWidget(self.method)
+
+        col.addWidget(QLabel("拡大縮小の刻み（+ - / ホイール）"))
+        self.zoom_step = QComboBox()
+        for label, value in ZOOM_STEPS:
+            self.zoom_step.addItem(label, value)
+        self.zoom_step.setCurrentIndex(ZOOM_DEFAULT_INDEX)
+        col.addWidget(self.zoom_step)
 
         self.thr_label = QLabel(f"差分しきい値: {DEFAULT_DIFF_THRESHOLD}")
         col.addWidget(self.thr_label)
@@ -436,11 +445,13 @@ class MainWindow(QMainWindow):
         self.nx, self.ny = nx, ny
         self._refresh()
 
+    def _apply_zoom(self, direction: int) -> None:
+        """選択中の刻みで倍率を更新する（0.1〜10倍にクランプ）。"""
+        step = self.zoom_step.currentData()
+        self.ns = round(min(10.0, max(0.1, self.ns + direction * step)), 4)
+
     def zoom(self, direction: int) -> None:
-        if direction > 0:
-            self.ns = round(min(10.0, self.ns + NUDGE_SCALE_STEP), 3)
-        else:
-            self.ns = round(max(0.1, self.ns - NUDGE_SCALE_STEP), 3)
+        self._apply_zoom(direction)
         self._refresh()
 
     def reset_nudge(self) -> None:
@@ -482,7 +493,7 @@ class MainWindow(QMainWindow):
         self.metrics.setText(
             f"判定: {icon}\n\n"
             f"X方向ずれ: {tx:.1f}\nY方向ずれ: {ty:.1f}\n倍率: {ts:.3f}\n\n"
-            f"微調整: ({self.nx:+d}, {self.ny:+d}), ×{self.ns:.2f}\n"
+            f"微調整: ({self.nx:+d}, {self.ny:+d}), ×{self.ns:.3f}\n"
             f"差分率: {self.diff.diff_ratio:.2f}%{overlap_note}\n差分px: {self.diff.diff_pixels}"
         )
         self.status.showMessage(
@@ -549,9 +560,9 @@ class MainWindow(QMainWindow):
             elif key == Qt.Key_Down:
                 self.ny += 1
             elif key in (Qt.Key_Plus, Qt.Key_Equal):
-                self.ns = round(min(10.0, self.ns + NUDGE_SCALE_STEP), 3)
+                self._apply_zoom(1)
             elif key == Qt.Key_Minus:
-                self.ns = round(max(0.1, self.ns - NUDGE_SCALE_STEP), 3)
+                self._apply_zoom(-1)
             elif key == Qt.Key_R:
                 self.nx = self.ny = 0
                 self.ns = 1.0

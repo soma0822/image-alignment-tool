@@ -43,13 +43,15 @@ def _show(image, caption: str) -> None:
 # ---------------------------------------------------------------------------
 # セッション状態と微調整（手動ナッジ）
 # ---------------------------------------------------------------------------
-NUDGE_SCALE_STEP = 0.02  # 拡大縮小の微調整 1クリック分（2%）
+# 拡大縮小の刻み候補（表示ラベル → 倍率）。細かい調整ができるよう小さい刻みも用意。
+ZOOM_STEPS = {"0.1%": 0.001, "0.5%": 0.005, "1%": 0.01, "2%": 0.02, "5%": 0.05}
 
 st.session_state.setdefault("has_run", False)
 st.session_state.setdefault("nudge_x", 0)
 st.session_state.setdefault("nudge_y", 0)
 st.session_state.setdefault("nudge_step", 1)
 st.session_state.setdefault("nudge_scale", 1.0)
+st.session_state.setdefault("zoom_step_label", "1%")
 
 
 def _nudge(ddx: int, ddy: int) -> None:
@@ -59,9 +61,10 @@ def _nudge(ddx: int, ddy: int) -> None:
 
 
 def _nudge_zoom(direction: int) -> None:
-    """拡大(+1)/縮小(-1)方向に微調整する。0.1〜10倍にクランプ。"""
+    """拡大(+1)/縮小(-1)方向に、選択中の刻みで微調整する。0.1〜10倍にクランプ。"""
+    step = ZOOM_STEPS[st.session_state.zoom_step_label]
     st.session_state.nudge_scale = round(
-        min(10.0, max(0.1, st.session_state.nudge_scale + direction * NUDGE_SCALE_STEP)), 3
+        min(10.0, max(0.1, st.session_state.nudge_scale + direction * step)), 4
     )
 
 
@@ -230,7 +233,7 @@ st.subheader("判定結果")
 m1, m2, m3, m4, m5 = st.columns(5)
 m1.metric("X方向ずれ量", f"{total_x:.1f}", delta=f"{nx:+d}" if nx else None)
 m2.metric("Y方向ずれ量", f"{total_y:.1f}", delta=f"{ny:+d}" if ny else None)
-m3.metric("拡大縮小率", f"{total_scale:.3f}", delta=f"{(ns - 1) * 100:+.0f}%" if ns != 1.0 else None)
+m3.metric("拡大縮小率", f"{total_scale:.3f}", delta=f"{(ns - 1) * 100:+.1f}%" if ns != 1.0 else None)
 m4.metric("差分率", f"{diff.diff_ratio:.2f}%")
 verdict_icon = {"OK": "✅ OK", "Warning": "⚠️ Warning", "NG": "❌ NG"}[verdict]
 m5.metric("判定", verdict_icon)
@@ -262,12 +265,12 @@ with st.container(border=True):
         _, down, _ = st.columns(3)
         down.button("▼", use_container_width=True, on_click=_nudge, args=(0, 1))
     with zoom:
-        st.caption("拡大縮小")
+        st.radio("刻み", list(ZOOM_STEPS), key="zoom_step_label", label_visibility="collapsed")
         st.button("＋", use_container_width=True, on_click=_nudge_zoom, args=(1,), help="拡大")
         st.button("－", use_container_width=True, on_click=_nudge_zoom, args=(-1,), help="縮小")
     with info:
         st.metric("微調整量 (X, Y)", f"({nx:+d}, {ny:+d}) px")
-        st.metric("微調整ズーム", f"×{ns:.2f}")
+        st.metric("微調整ズーム", f"×{ns:.3f}")
         st.caption(
             "キーボードでも操作できます: 移動 ← ↑ ↓ → ／ 拡大縮小 + −"
             "（入力欄の編集中は無効）。⟳ でリセット。"
