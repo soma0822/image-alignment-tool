@@ -74,8 +74,17 @@ pyinstaller ImageAlignTool.spec
 ## サンプル画像の生成
 
 ```bash
-python samples/make_samples.py   # samples/base.png, target.png を生成
+python samples/make_samples.py
 ```
+
+`samples/` に以下を生成します。基準画像 `base.png` に対して、用途別の比較画像を出力します。
+
+| ファイル | 内容 |
+| --- | --- |
+| `base.png` | 基準画像 |
+| `target.png` | 平行移動 + 差分（基本ケース） |
+| `target_scaled.png` | 縮尺違い（拡大）+ 平行移動 + 差分（サイズも異なる） |
+| `target_crop.png` | 一部を切り出して拡大 + 差分（部分一致・ズーム） |
 
 ## テスト
 
