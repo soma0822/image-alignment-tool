@@ -55,6 +55,7 @@ class AlignResult:
     method: str                    # 使用した方式
     message: str = ""              # 補足（失敗理由など）
     scale: float = 1.0             # 推定拡大縮小率（1.0=等倍、>1で拡大）
+    valid_mask: np.ndarray | None = None  # 有効領域（重なり）マスク。Noneなら全面
 
 
 @dataclass
@@ -63,8 +64,9 @@ class DiffResult:
 
     diff_image: np.ndarray         # 差分（強調）画像
     diff_pixels: int               # 差分ピクセル数
-    diff_ratio: float              # 差分率 [%]
+    diff_ratio: float              # 差分率 [%]（評価領域内の割合）
     has_diff: bool                 # 差分あり / なし
+    valid_ratio: float = 100.0     # 画像全体に対する評価領域（重なり）の割合 [%]
 
 
 def to_gray(image: np.ndarray) -> np.ndarray:
