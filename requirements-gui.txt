@@ -1,0 +1,4 @@
+# ネイティブGUI版（gui_qt.py）用の追加依存。
+# 共通ロジックの依存は requirements.txt を参照。
+-r requirements.txt
+PySide6>=6.6
