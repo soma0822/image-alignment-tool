@@ -48,6 +48,39 @@ def test_size_mismatch_is_resized():
     assert res.diff_image.shape[:2] == (100, 100)
 
 
+def test_valid_mask_excludes_nonoverlap_region():
+    """非重複領域はマスクで除外され、差分率・評価領域に反映される（仕様 9.1）。"""
+    base = np.zeros((100, 100, 3), np.uint8)
+    aligned = base.copy()
+    aligned[:50, :, :] = 255          # 上半分だけが大きく異なる
+    mask = np.zeros((100, 100), np.uint8)
+    mask[50:, :] = 255                # 下半分（一致している側）だけを評価対象にする
+
+    res = compute_diff(base, aligned, threshold=30, valid_mask=mask)
+    assert res.diff_pixels == 0       # 差分は評価対象外（上半分）にしかない
+    assert res.diff_ratio == 0.0
+    assert abs(res.valid_ratio - 50.0) < 0.1
+
+    # マスクなしだと上半分が差分として数えられる
+    full = compute_diff(base, aligned, threshold=30)
+    assert abs(full.diff_ratio - 50.0) < 0.1
+    assert full.valid_ratio == 100.0
+
+
+def test_valid_mask_ratio_is_over_overlap_only():
+    """差分率の分母が重なり領域になっている（部分一致でも過大評価しない）。"""
+    base = np.zeros((100, 100, 3), np.uint8)
+    aligned = base.copy()
+    aligned[60:70, 60:70, :] = 255    # 評価対象内の 100px が差分
+    mask = np.zeros((100, 100), np.uint8)
+    mask[50:, 50:] = 255              # 重なりは 50x50 = 2500px
+
+    res = compute_diff(base, aligned, threshold=30, valid_mask=mask)
+    assert res.diff_pixels == 100
+    assert abs(res.diff_ratio - (100 / 2500 * 100)) < 1e-6  # 4.0%
+    assert abs(res.valid_ratio - 25.0) < 0.1
+
+
 def test_judge_thresholds():
     assert judge(0.5) == "OK"
     assert judge(1.0) == "Warning"
