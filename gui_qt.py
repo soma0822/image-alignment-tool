@@ -42,7 +42,12 @@ from PySide6.QtWidgets import (
 
 from src.aligner import align, manual_shift
 from src.diff_detector import compute_diff, make_overlay
-from src.image_loader import ImageLoadError, load_image_from_path, preprocess
+from src.image_loader import (
+    ImageLoadError,
+    is_supported_extension,
+    load_image_from_path,
+    preprocess,
+)
 from src.report_generator import (
     build_report_row,
     to_csv_bytes,
@@ -69,16 +74,37 @@ def to_pixmap(image: np.ndarray, max_size: int = THUMB) -> QPixmap:
     )
 
 
+def image_paths_from_mime(mime) -> list[str]:
+    """ドラッグ&ドロップの mimeData から、対応形式のローカル画像パスを取り出す。"""
+    paths = []
+    if mime.hasUrls():
+        for url in mime.urls():
+            p = url.toLocalFile()
+            if p and is_supported_extension(p):
+                paths.append(p)
+    return paths
+
+
 class ImagePanel(QWidget):
     """タイトル付きの画像表示枠。
 
     interactive=True のとき、ドラッグ移動・ホイールズームを owner に通知する。
     """
 
-    def __init__(self, title: str, owner: "MainWindow | None" = None, interactive: bool = False):
+    _STYLE_NORMAL = "background:#1e1e1e; border:1px solid #444;"
+    _STYLE_HOVER = "background:#26323a; border:2px dashed #4a90d9;"
+
+    def __init__(
+        self,
+        title: str,
+        owner: "MainWindow | None" = None,
+        interactive: bool = False,
+        drop_slot: str | None = None,
+    ):
         super().__init__()
         self._owner = owner
         self._interactive = interactive
+        self._drop_slot = drop_slot  # "base" / "target" / None（ファイルドロップ先）
         self._orig_wh: tuple[int, int] | None = None  # 元画像の (w, h)
         self._disp_wh: tuple[int, int] = (THUMB, THUMB)  # 表示中pixmapの (w, h)
         self._drag_origin = None  # (mouse_pos, start_nx, start_ny)
@@ -87,16 +113,19 @@ class ImagePanel(QWidget):
         layout.setContentsMargins(2, 2, 2, 2)
         self.caption = QLabel(title)
         self.caption.setAlignment(Qt.AlignCenter)
-        self.view = QLabel("—")
+        self.view = QLabel("—" if not drop_slot else "クリックまたは画像をドロップ")
         self.view.setAlignment(Qt.AlignCenter)
+        self.view.setWordWrap(True)
         self.view.setMinimumSize(THUMB, THUMB)
-        self.view.setStyleSheet("background:#1e1e1e; border:1px solid #444;")
+        self.view.setStyleSheet(self._STYLE_NORMAL)
         layout.addWidget(self.caption)
         layout.addWidget(self.view, 1)
 
         if interactive:
             self.view.setCursor(Qt.OpenHandCursor)
             self.view.installEventFilter(self)
+        if drop_slot:
+            self.setAcceptDrops(True)
 
     def set_image(self, image: np.ndarray | None, title: str | None = None) -> None:
         if title is not None:
@@ -111,6 +140,27 @@ class ImagePanel(QWidget):
         pm = to_pixmap(image)
         self._disp_wh = (pm.width(), pm.height())
         self.view.setPixmap(pm)
+
+    # ---- ファイルのクリック選択 / ドラッグ&ドロップ
+    def mousePressEvent(self, event):
+        if self._drop_slot and self._owner is not None and event.button() == Qt.LeftButton:
+            self._owner.pick(self._drop_slot)
+        super().mousePressEvent(event)
+
+    def dragEnterEvent(self, event):
+        if self._drop_slot and image_paths_from_mime(event.mimeData()):
+            event.acceptProposedAction()
+            self.view.setStyleSheet(self._STYLE_HOVER)
+
+    def dragLeaveEvent(self, event):
+        self.view.setStyleSheet(self._STYLE_NORMAL)
+
+    def dropEvent(self, event):
+        self.view.setStyleSheet(self._STYLE_NORMAL)
+        paths = image_paths_from_mime(event.mimeData())
+        if paths and self._owner is not None:
+            event.acceptProposedAction()
+            self._owner.load_dropped(self._drop_slot, paths)
 
     # ---- ドラッグ移動 / ホイールズーム
     def eventFilter(self, obj, event):
@@ -165,9 +215,10 @@ class MainWindow(QMainWindow):
         outer.addLayout(self._build_images(), 1)
 
         self.status = self.statusBar()
-        self.status.showMessage("画像を2枚開いて「実行」を押してください。")
+        self.status.showMessage("画像を2枚（クリック選択 / ドラッグ&ドロップ）読み込んで「実行」を押してください。")
 
         QApplication.instance().installEventFilter(self)
+        self.setAcceptDrops(True)  # ウィンドウ全体でもファイルドロップを受け付ける
         self.resize(1100, 780)
 
     # ------------------------------------------------------------------ UI構築
@@ -176,8 +227,8 @@ class MainWindow(QMainWindow):
 
         self.btn_base = QPushButton("基準画像を開く…")
         self.btn_target = QPushButton("比較画像を開く…")
-        self.btn_base.clicked.connect(lambda: self._pick("base"))
-        self.btn_target.clicked.connect(lambda: self._pick("target"))
+        self.btn_base.clicked.connect(lambda: self.pick("base"))
+        self.btn_target.clicked.connect(lambda: self.pick("target"))
         col.addWidget(self.btn_base)
         col.addWidget(self.btn_target)
 
@@ -253,7 +304,11 @@ class MainWindow(QMainWindow):
             rl.addWidget(b)
         col.addWidget(rg)
 
-        hint = QLabel("← ↑ ↓ → 移動 ／ + - 拡大縮小 ／ R リセット\n位置合わせ後画像: ドラッグ移動・ホイールズーム")
+        hint = QLabel(
+            "画像は枠へドラッグ&ドロップ、またはクリックで選択\n"
+            "← ↑ ↓ → 移動 ／ + - 拡大縮小 ／ R リセット\n"
+            "位置合わせ後画像: ドラッグ移動・ホイールズーム"
+        )
         hint.setWordWrap(True)
         hint.setStyleSheet("color:#aaa; font-size:11px;")
         col.addWidget(hint)
@@ -268,8 +323,8 @@ class MainWindow(QMainWindow):
 
     def _build_images(self) -> QGridLayout:
         grid = QGridLayout()
-        self.p_base = ImagePanel("基準画像")
-        self.p_target = ImagePanel("比較画像")
+        self.p_base = ImagePanel("基準画像", owner=self, drop_slot="base")
+        self.p_target = ImagePanel("比較画像", owner=self, drop_slot="target")
         self.p_aligned = ImagePanel("位置合わせ後", owner=self, interactive=True)
         self.p_overlay = ImagePanel("重ね合わせ")
         self.p_diff = ImagePanel("差分")
@@ -292,17 +347,21 @@ class MainWindow(QMainWindow):
         for w in (self.sp_ox, self.sp_oy, self.sp_scale):
             w.setEnabled(on)
 
-    def _pick(self, which: str) -> None:
+    def pick(self, which: str) -> None:
+        """ファイル選択ダイアログでスロット which に画像を読み込む。"""
         path, _ = QFileDialog.getOpenFileName(
             self, "画像を選択", "", "画像 (*.png *.jpg *.jpeg *.bmp)"
         )
-        if not path:
-            return
+        if path:
+            self._set_image_file(which, path)
+
+    def _set_image_file(self, which: str, path: str) -> bool:
+        """スロット which（base/target）にファイルを読み込んで表示する。"""
         try:
             img = load_image_from_path(path)
-        except ImageLoadError as e:
-            self.status.showMessage(str(e))
-            return
+        except (ImageLoadError, OSError) as e:
+            self.status.showMessage(f"読み込めませんでした: {os.path.basename(path)}（{e}）")
+            return False
         name = os.path.basename(path)
         if which == "base":
             self.base_path, self.base_orig = path, img
@@ -310,6 +369,33 @@ class MainWindow(QMainWindow):
         else:
             self.target_path, self.target_orig = path, img
             self.p_target.set_image(img, f"比較画像: {name}")
+        self.status.showMessage(f"読み込み: {name} → {'基準' if which == 'base' else '比較'}画像")
+        return True
+
+    def load_dropped(self, slot: str, paths: list[str]) -> None:
+        """枠へのドロップ: 1枚目をその枠へ、2枚目があれば反対の枠へ割り当てる。"""
+        other = "target" if slot == "base" else "base"
+        for path, target_slot in zip(paths, (slot, other)):
+            self._set_image_file(target_slot, path)
+
+    def _distribute_dropped(self, paths: list[str]) -> None:
+        """ウィンドウ余白へのドロップ: 空いている枠（なければ基準→比較）へ順に割り当てる。"""
+        slots = [s for s, p in (("base", self.base_path), ("target", self.target_path)) if p is None]
+        if not slots:
+            slots = ["base", "target"]
+        for path, slot in zip(paths, slots):
+            self._set_image_file(slot, path)
+
+    # ---- ウィンドウ全体でのファイルドロップ
+    def dragEnterEvent(self, event):
+        if image_paths_from_mime(event.mimeData()):
+            event.acceptProposedAction()
+
+    def dropEvent(self, event):
+        paths = image_paths_from_mime(event.mimeData())
+        if paths:
+            event.acceptProposedAction()
+            self._distribute_dropped(paths)
 
     # ------------------------------------------------------------------ 実行
     def run(self) -> None:
