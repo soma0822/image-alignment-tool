@@ -53,19 +53,23 @@ python gui_qt.py
 
 前処理（グレースケール / ノイズ低減 / エッジ強調）・手動補正・レポート出力（CSV / Excel / PNG）に対応しています。
 
-### 単体アプリ（.app / .exe）のビルド
+### 単体アプリ（.app / .exe）にする
 
-PyInstaller で Python 同梱の単体アプリを生成します。
+Python を入れていない人にも配れるよう、ダブルクリックで起動できる単体アプリにまとめられます。
 
 ```bash
 pip install -r requirements-build.txt
 pyinstaller ImageAlignTool.spec
 ```
 
-- macOS: `dist/ImageAlignTool.app`（ダブルクリックで起動）
-- Windows/Linux: `dist/ImageAlignTool/` 内の実行ファイル
+ビルドが終わると `dist/` に成果物ができます。
 
-> 注: 配布先に Python 環境は不要です。OpenCV / PySide6 を同梱するため成果物は数百MB程度になります。
+- macOS: `dist/ImageAlignTool.app`
+- Windows: `dist/ImageAlignTool/` 内の `ImageAlignTool.exe`
+
+このアプリ単体で動くので、配布先に Python は不要です（アプリ容量は数百MB程度）。
+
+> 補足: Windows 版は Windows 上で、macOS 版は Mac 上でビルドしてください（OS をまたいだビルドはできません）。
 
 ## サンプル画像の生成
 
