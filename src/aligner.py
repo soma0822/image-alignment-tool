@@ -16,6 +16,9 @@ from .utils import (
     METHOD_PHASE,
     METHOD_TEMPLATE,
     MIN_MATCH_COUNT,
+    TEMPLATE_SCALE_MAX,
+    TEMPLATE_SCALE_MIN,
+    TEMPLATE_SCALE_STEPS,
     AlignResult,
     ensure_same_size,
     to_gray,
@@ -74,15 +77,19 @@ def _align_features(
     if _offset_too_large(dx, dy, base.shape):
         return AlignResult(target, dx, dy, len(good), False, method, "推定ずれ量が極端に大きいため失敗としました")
 
+    # estimateAffinePartial2D は相似変換（拡大縮小+回転+平行移動）なので拡大率を取り出せる
+    scale = float(np.hypot(matrix[0, 0], matrix[1, 0]))
     aligned = _warp_affine(target, matrix, base.shape)
     n_inliers = int(inliers.sum()) if inliers is not None else len(good)
-    return AlignResult(aligned, dx, dy, n_inliers, True, method)
+    return AlignResult(aligned, dx, dy, n_inliers, True, method, scale=scale)
 
 
 def _align_template(base: np.ndarray, target: np.ndarray, method: str) -> AlignResult:
-    """テンプレートマッチングによる平行移動推定（仕様 7.3）。
+    """マルチスケール・テンプレートマッチングによる拡大縮小+平行移動推定（仕様 7.3）。
 
-    比較画像の中央部をテンプレートとして基準画像内で探索し、平行移動量を求める。
+    比較画像の中央部をテンプレートとし、複数の倍率に拡大縮小しながら基準画像内で
+    探索する。最も相関の高い倍率・位置から、拡大率と平行移動量を推定する。
+    サイズの異なる画像や一部だけ切り取られた画像にも対応する。
     """
     base_gray = to_gray(base)
     target_gray = to_gray(target)
@@ -92,21 +99,41 @@ def _align_template(base: np.ndarray, target: np.ndarray, method: str) -> AlignR
     ty0, ty1 = h // 4, h * 3 // 4
     tx0, tx1 = w // 4, w * 3 // 4
     template = target_gray[ty0:ty1, tx0:tx1]
-    if template.shape[0] < 1 or template.shape[1] < 1 or base_gray.shape[0] < template.shape[0] or base_gray.shape[1] < template.shape[1]:
+    if template.shape[0] < 1 or template.shape[1] < 1:
         return AlignResult(target, 0.0, 0.0, 0, False, method, "テンプレート探索に失敗しました")
 
-    res = cv2.matchTemplate(base_gray, template, cv2.TM_CCOEFF_NORMED)
-    _, max_val, _, max_loc = cv2.minMaxLoc(res)
+    # テンプレート中央が指す元画像（target）上の点
+    pt_x = (tx0 + tx1) / 2.0
+    pt_y = (ty0 + ty1) / 2.0
 
-    dx = float(max_loc[0] - tx0)
-    dy = float(max_loc[1] - ty0)
+    best = None  # (score, scale, dx, dy)
+    for scale in np.linspace(TEMPLATE_SCALE_MIN, TEMPLATE_SCALE_MAX, TEMPLATE_SCALE_STEPS):
+        tw = int(round(template.shape[1] * scale))
+        th = int(round(template.shape[0] * scale))
+        if tw < 8 or th < 8 or th > base_gray.shape[0] or tw > base_gray.shape[1]:
+            continue
+        scaled = cv2.resize(template, (tw, th), interpolation=cv2.INTER_AREA)
+        res = cv2.matchTemplate(base_gray, scaled, cv2.TM_CCOEFF_NORMED)
+        _, max_val, _, max_loc = cv2.minMaxLoc(res)
+        # マッチ領域の中心が基準画像上で指す座標
+        center_x = max_loc[0] + tw / 2.0
+        center_y = max_loc[1] + th / 2.0
+        dx = center_x - scale * pt_x
+        dy = center_y - scale * pt_y
+        if best is None or max_val > best[0]:
+            best = (max_val, float(scale), float(dx), float(dy))
+
+    if best is None:
+        return AlignResult(target, 0.0, 0.0, 0, False, method, "テンプレート探索に失敗しました")
+
+    max_val, scale, dx, dy = best
     if _offset_too_large(dx, dy, base.shape):
-        return AlignResult(target, dx, dy, 0, False, method, "推定ずれ量が極端に大きいため失敗としました")
+        return AlignResult(target, dx, dy, 0, False, method, "推定ずれ量が極端に大きいため失敗としました", scale=scale)
 
-    matrix = np.float32([[1, 0, dx], [0, 1, dy]])
+    matrix = np.float32([[scale, 0, dx], [0, scale, dy]])
     aligned = _warp_affine(target, matrix, base.shape)
     # 相関スコアを 0-100 のマッチ指標として流用
-    return AlignResult(aligned, dx, dy, int(max(max_val, 0) * 100), True, method)
+    return AlignResult(aligned, dx, dy, int(max(max_val, 0) * 100), True, method, scale=scale)
 
 
 def _align_phase(base: np.ndarray, target: np.ndarray, method: str) -> AlignResult:
@@ -136,16 +163,29 @@ def align(base: np.ndarray, target: np.ndarray, method: str = METHOD_ORB) -> Ali
     if method not in _METHOD_DISPATCH:
         raise ValueError(f"未知の位置合わせ方式です: {method}（対応: {ALIGN_METHODS}）")
 
-    if base.shape[:2] != target.shape[:2]:
-        # サイズ不一致は補正前に基準サイズへ揃える（仕様 9.2 を満たすための前処理）
+    # 特徴点ベース・テンプレートは拡大縮小を変換行列で吸収できるため事前リサイズしない。
+    # 位相相関は画素グリッドの一致が前提なので、サイズ違いは基準サイズへ揃える。
+    if method == METHOD_PHASE and base.shape[:2] != target.shape[:2]:
         target = ensure_same_size(base, target)
 
     return _METHOD_DISPATCH[method](base, target, method)
 
 
-def manual_shift(base: np.ndarray, target: np.ndarray, offset_x: float, offset_y: float) -> AlignResult:
-    """手動でずれ量を指定して補正する（仕様 7.4）。"""
+def manual_shift(
+    base: np.ndarray,
+    target: np.ndarray,
+    offset_x: float,
+    offset_y: float,
+    scale: float = 1.0,
+) -> AlignResult:
+    """手動でずれ量・拡大縮小率を指定して補正する（仕様 7.4）。
+
+    scale は画像中心を基準に等倍拡大縮小し、その後 (offset_x, offset_y) だけ平行移動する。
+    """
     target = ensure_same_size(base, target)
-    matrix = np.float32([[1, 0, offset_x], [0, 1, offset_y]])
+    h, w = base.shape[:2]
+    matrix = cv2.getRotationMatrix2D((w / 2.0, h / 2.0), 0.0, scale)
+    matrix[0, 2] += offset_x
+    matrix[1, 2] += offset_y
     aligned = _warp_affine(target, matrix, base.shape)
-    return AlignResult(aligned, float(offset_x), float(offset_y), 0, True, "手動補正")
+    return AlignResult(aligned, float(offset_x), float(offset_y), 0, True, "手動補正", scale=float(scale))

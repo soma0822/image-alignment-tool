@@ -30,6 +30,11 @@ ALIGN_METHODS: tuple[str, ...] = (METHOD_ORB, METHOD_AKAZE, METHOD_TEMPLATE, MET
 MIN_MATCH_COUNT: int = 10          # 良好マッチ数の下限
 MAX_OFFSET_RATIO: float = 0.5      # 画像サイズに対する許容ずれ量の上限
 
+# テンプレートマッチングの拡大率探索範囲（仕様 7.3 拡大縮小対応）
+TEMPLATE_SCALE_MIN: float = 0.5
+TEMPLATE_SCALE_MAX: float = 2.0
+TEMPLATE_SCALE_STEPS: int = 31
+
 # 差分しきい値の既定値（仕様 6.3）
 DEFAULT_DIFF_THRESHOLD: int = 30
 
@@ -49,6 +54,7 @@ class AlignResult:
     success: bool                  # 位置合わせ成功 / 失敗
     method: str                    # 使用した方式
     message: str = ""              # 補足（失敗理由など）
+    scale: float = 1.0             # 推定拡大縮小率（1.0=等倍、>1で拡大）
 
 
 @dataclass
