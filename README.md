@@ -1,0 +1,76 @@
+# 画像位置合わせ・差分検出支援ツール
+
+2枚の画像間の位置ずれを補正し、差分を可視化する画像評価支援ツールです。
+
+OpenCV による特徴点検出やテンプレートマッチングを用いて、比較画像を基準画像に合わせて補正し、位置合わせ後の画像・重ね合わせ画像・差分画像を出力します。画像評価業務において、わずかな位置ずれによる誤検出や目視確認の負担を軽減することを目的に作成しました。
+
+## 主な機能
+
+- 画像アップロード（基準画像 / 比較画像、PNG/JPG/JPEG/BMP対応）
+- 前処理（グレースケール変換 / ノイズ低減 / エッジ強調）
+- 自動位置合わせ（ORB / AKAZE / テンプレートマッチング / 位相相関）
+- 手動補正（自動失敗時に X/Y オフセットを指定）
+- 重ね合わせ画像・差分画像の生成と可視化
+- 差分率による OK / Warning / NG 判定
+- レポート出力（CSV / Excel / PNG）
+
+## セットアップ
+
+```bash
+cd image-alignment-tool
+python3 -m venv .venv
+source .venv/bin/activate
+pip install -r requirements.txt
+```
+
+## 起動
+
+```bash
+streamlit run app.py
+```
+
+ブラウザで開いたら、基準画像と比較画像をアップロードし「実行」を押してください。
+
+## サンプル画像の生成
+
+```bash
+python samples/make_samples.py   # samples/base.png, target.png を生成
+```
+
+## テスト
+
+```bash
+pip install pytest
+pytest -q
+```
+
+## 判定基準（差分率）
+
+| 差分率 | 判定 |
+| --- | --- |
+| 0% 〜 1%未満 | OK |
+| 1% 〜 5%未満 | Warning |
+| 5%以上 | NG |
+
+## ディレクトリ構成
+
+```text
+image-alignment-tool/
+├─ app.py                  # Streamlit UI（メイン画面 / 結果表示画面）
+├─ requirements.txt
+├─ src/
+│  ├─ image_loader.py      # アップロード・読み込み・前処理
+│  ├─ aligner.py           # 自動位置合わせ・手動補正
+│  ├─ diff_detector.py     # 重ね合わせ・差分画像生成
+│  ├─ report_generator.py  # CSV / Excel / PNG 出力
+│  └─ utils.py             # 定数・判定・共通処理
+├─ samples/                # デモ用サンプル画像生成
+├─ outputs/                # 出力先（任意）
+└─ tests/                  # pytest
+```
+
+## 設計メモ
+
+- 位置合わせ方式は `src/aligner.py` の `_METHOD_DISPATCH` に登録するだけで追加可能。
+- しきい値・判定基準などの設定値は `src/utils.py` に集約。
+- 位置合わせ / 差分 / レポートの各処理を関数単位で分割し、UI から独立してテスト可能。
