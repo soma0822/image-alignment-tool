@@ -44,8 +44,28 @@ pip install -r requirements-gui.txt
 python gui_qt.py
 ```
 
-実行後はキーボードで微調整できます（`← ↑ ↓ →` で1px移動、`+ / -` で拡大縮小、`R` でリセット）。
-単体アプリ（.app / .exe）化は PyInstaller での同梱を想定しています。
+実行後はキーボード/マウスで微調整できます。
+
+- `← ↑ ↓ →` … 位置を1px移動
+- `+ / -` … 拡大 / 縮小
+- `R` … 微調整をリセット
+- 位置合わせ後画像を **ドラッグで移動**・**ホイールでズーム**
+
+前処理（グレースケール / ノイズ低減 / エッジ強調）・手動補正・レポート出力（CSV / Excel / PNG）に対応しています。
+
+### 単体アプリ（.app / .exe）のビルド
+
+PyInstaller で Python 同梱の単体アプリを生成します。
+
+```bash
+pip install -r requirements-build.txt
+pyinstaller ImageAlignTool.spec
+```
+
+- macOS: `dist/ImageAlignTool.app`（ダブルクリックで起動）
+- Windows/Linux: `dist/ImageAlignTool/` 内の実行ファイル
+
+> 注: 配布先に Python 環境は不要です。OpenCV / PySide6 を同梱するため成果物は数百MB程度になります。
 
 ## サンプル画像の生成
 

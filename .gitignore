@@ -8,3 +8,7 @@ __pycache__/
 outputs/*
 !outputs/.gitkeep
 samples/*.png
+
+# PyInstaller ビルド成果物
+build/
+dist/
