@@ -368,12 +368,19 @@ class MainWindow(QMainWindow):
             return
         if self.nx == 0 and self.ny == 0 and self.ns == 1.0:
             self.aligned = self.result.aligned
+            valid_mask = self.result.valid_mask
         else:
-            self.aligned = manual_shift(self.base_p, self.result.aligned, self.nx, self.ny, scale=self.ns).aligned
+            nudged = manual_shift(
+                self.base_p, self.result.aligned, self.nx, self.ny, scale=self.ns, mask_in=self.result.valid_mask
+            )
+            self.aligned = nudged.aligned
+            valid_mask = nudged.valid_mask
 
         overlay = make_overlay(self.base_p, self.aligned)
+        # 重なり領域だけで差分率を評価（一部切り出し・縮小の非重複部分を除外）
         self.diff = compute_diff(
-            self.base_p, self.aligned, self.threshold.value(), emphasize=self.cb_emphasize.isChecked()
+            self.base_p, self.aligned, self.threshold.value(),
+            emphasize=self.cb_emphasize.isChecked(), valid_mask=valid_mask,
         )
         verdict = judge(self.diff.diff_ratio)
 
@@ -385,14 +392,16 @@ class MainWindow(QMainWindow):
         ty = self.result.offset_y + self.ny
         ts = self.result.scale * self.ns
         icon = {"OK": "✅ OK", "Warning": "⚠️ Warning", "NG": "❌ NG"}[verdict]
+        overlap_note = "" if self.diff.valid_ratio >= 99.5 else f"\n（重なり {self.diff.valid_ratio:.0f}% のみ評価）"
         self.metrics.setText(
             f"判定: {icon}\n\n"
             f"X方向ずれ: {tx:.1f}\nY方向ずれ: {ty:.1f}\n倍率: {ts:.3f}\n\n"
             f"微調整: ({self.nx:+d}, {self.ny:+d}), ×{self.ns:.2f}\n"
-            f"差分率: {self.diff.diff_ratio:.2f}%\n差分px: {self.diff.diff_pixels}"
+            f"差分率: {self.diff.diff_ratio:.2f}%{overlap_note}\n差分px: {self.diff.diff_pixels}"
         )
         self.status.showMessage(
             f"方式={self.result.method} ／ マッチング数={self.result.match_count} ／ "
+            f"評価領域={self.diff.valid_ratio:.0f}% ／ "
             f"位置合わせ={'成功' if self.result.success else '失敗'}"
         )
 

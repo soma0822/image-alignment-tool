@@ -211,14 +211,18 @@ nx, ny = st.session_state.nudge_x, st.session_state.nudge_y
 ns = st.session_state.nudge_scale
 if nx == 0 and ny == 0 and ns == 1.0:
     aligned = result.aligned
+    valid_mask = result.valid_mask
 else:
-    aligned = manual_shift(base_p, result.aligned, nx, ny, scale=ns).aligned
+    nudged = manual_shift(base_p, result.aligned, nx, ny, scale=ns, mask_in=result.valid_mask)
+    aligned = nudged.aligned
+    valid_mask = nudged.valid_mask
 total_x = result.offset_x + nx
 total_y = result.offset_y + ny
 total_scale = result.scale * ns
 
 overlay = make_overlay(base_p, aligned)
-diff = compute_diff(base_p, aligned, cfg["threshold"], emphasize=cfg["emphasize"])
+# 重なり領域だけで差分率を評価（一部切り出し・縮小の非重複部分を除外）
+diff = compute_diff(base_p, aligned, cfg["threshold"], emphasize=cfg["emphasize"], valid_mask=valid_mask)
 verdict = judge(diff.diff_ratio)
 
 # --- メトリクス
@@ -232,9 +236,14 @@ verdict_icon = {"OK": "✅ OK", "Warning": "⚠️ Warning", "NG": "❌ NG"}[ver
 m5.metric("判定", verdict_icon)
 st.caption(
     f"方式: {result.method} ／ マッチング数: {result.match_count} ／ "
-    f"差分ピクセル数: {diff.diff_pixels} ／ 位置合わせ: "
-    f"{'成功' if result.success else '失敗'}"
+    f"差分ピクセル数: {diff.diff_pixels} ／ 評価領域（重なり）: {diff.valid_ratio:.0f}% ／ "
+    f"位置合わせ: {'成功' if result.success else '失敗'}"
 )
+if diff.valid_ratio < 99.5:
+    st.caption(
+        f"⚠️ 一部のみ重なっています（評価領域 {diff.valid_ratio:.0f}%）。"
+        "差分率・判定は重なり部分のみで算出しています（グレー部分は評価対象外）。"
+    )
 
 # --- 微調整（矢印キー / ボタン）
 with st.container(border=True):
