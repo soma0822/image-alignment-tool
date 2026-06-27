@@ -1,0 +1,10 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+.pytest_cache/
+
+# 生成物
+outputs/*
+!outputs/.gitkeep
+samples/*.png
