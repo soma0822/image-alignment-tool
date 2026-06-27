@@ -254,6 +254,10 @@ with r2c2:
 # --- レポート出力（仕様 7.7）
 if cfg["enable_report"]:
     st.subheader("レポート出力")
+    st.caption(
+        f"現在の微調整 ({nx:+d}, {ny:+d}) px を反映した状態で出力します。"
+        "矢印で動かすと内容も追従します。"
+    )
     # 微調整を反映した最終的なずれ量をレポートへ（result は上書きしない）
     report_result = AlignResult(
         aligned=aligned,
@@ -264,7 +268,8 @@ if cfg["enable_report"]:
         method=result.method + ("（微調整あり）" if nx or ny else ""),
     )
     row = build_report_row(
-        cfg["base_name"], cfg["target_name"], report_result, diff, datetime.now()
+        cfg["base_name"], cfg["target_name"], report_result, diff, datetime.now(),
+        nudge_x=nx, nudge_y=ny,
     )
     st.dataframe([row], use_container_width=True)
 

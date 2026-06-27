@@ -17,8 +17,14 @@ def build_report_row(
     align_result: AlignResult,
     diff_result: DiffResult,
     timestamp: datetime | None = None,
+    nudge_x: int = 0,
+    nudge_y: int = 0,
 ) -> dict[str, object]:
-    """レポート1行分の項目を組み立てる（仕様 7.7 レポート内容）。"""
+    """レポート1行分の項目を組み立てる（仕様 7.7 レポート内容）。
+
+    `align_result.offset_x/offset_y` は微調整を含めた最終ずれ量を渡す前提。
+    `nudge_x/nudge_y` には矢印キー等による微調整量を渡し、内訳を記録する。
+    """
     ts = timestamp or datetime.now()
     return {
         "処理日時": ts.strftime("%Y-%m-%d %H:%M:%S"),
@@ -27,6 +33,8 @@ def build_report_row(
         "位置合わせ方式": align_result.method,
         "X方向ずれ量": round(align_result.offset_x, 2),
         "Y方向ずれ量": round(align_result.offset_y, 2),
+        "手動微調整X": nudge_x,
+        "手動微調整Y": nudge_y,
         "マッチング数": align_result.match_count,
         "差分ピクセル数": diff_result.diff_pixels,
         "差分率[%]": round(diff_result.diff_ratio, 3),
